@@ -1,59 +1,138 @@
-// App — корневой компонент приложения.
-//
-// ЗАДАНИЕ
-// --------
-// Перенесите свою страницу выбора даты и времени из нативного JS
-// на React. У вас уже есть:
-//   - готовая вёрстка (HTML);
-//   - готовые стили (CSS);
-//   - рабочий код на нативном JS (валидация дат, рендер календаря,
-//     обработчики кликов, выбор слота).
-//
-// Теперь нужно то же самое сделать в React.
-//
-// ЧТО НУЖНО СДЕЛАТЬ
-// ------------------
-// 1. Разбить страницу на компоненты. Как именно — решайте сами.
-//    Обычно выделяют: шапку, подвал, календарь, сетку слотов,
-//    нижнюю панель.
-//
-// 2. Перенести вёрстку из HTML в JSX. Стили оставить как есть,
-//    просто положить их в тот же проект (например, в src/styles/
-//    или рядом с компонентами).
-//
-// 3. Заменить нативное состояние (переменные + прямые манипуляции
-//    с DOM) на useState. Какие именно данные должны жить в состоянии —
-//    подумайте сами. Скорее всего: текущий месяц, выбранный день,
-//    выбранное время, массив слотов.
-//
-// 4. Рендер календаря и слотов делать через JSX и .map(),
-//    без innerHTML и querySelector.
-//
-// 5. Обработчики кликов — через onClick прямо в JSX,
-//    без addEventListener.
-//
-// 6. Функции для работы с датами, которые вы уже написали
-//    на нативном JS (построение сетки календаря, сравнение дат,
-//    проверка «не раньше сегодня»), можно переиспользовать.
-//    Они чистые — не зависят от React. Создайте файл
-//    src/utils/date.js и перенесите их туда.
-//
-//
-// ПОДСКАЗКА
-// ---------
-// Если что-то не работает или непонятно, как перевести нативный
-// код на React — вернитесь к лекции. Там разбирались все
-// основные приёмы: состояние, пропсы, рендер списков, колбэки.
-//
-// Ниже — пустой каркас. Здесь можно начать писать.
-
-function App() {
+import { useEffect, useState } from "react";
+import BookingPage from "./components/BookingPage.jsx";
+import Header from "./components/Header.jsx";
+import Footer from "./components/Footer.jsx";
+import RequestState from "./components/RequestState.jsx";
+import { fetchToday, fetchSlots } from "./api.js";
+import { compareDates, sameDate, formatDate, dateKey } from "./utils/date.js";
+export default function App() {
+  const [today, setToday] = useState(null);
+  const [month, setMonth] = useState(null);
+  const [date, setDate] = useState(null);
+  const [time, setTime] = useState(null);
+  const [message, setMessage] = useState("");
+  const [initial, setInitial] = useState({ loading: true, error: null });
+  const [slotState, setSlotState] = useState({
+    key: null,
+    loading: true,
+    error: null,
+    data: [],
+  });
+  const [todayAttempt, setTodayAttempt] = useState(0);
+  const [slotsAttempt, setSlotsAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    fetchToday()
+      .then((value) => {
+        if (active) {
+          setToday(value);
+          setMonth(value);
+          setDate(value);
+          setInitial({ loading: false, error: null });
+        }
+      })
+      .catch(() => {
+        if (active)
+          setInitial({
+            loading: false,
+            error:
+              "Не удалось загрузить дату. Проверьте подключение и запуск сервера.",
+          });
+      });
+    return () => {
+      active = false;
+    };
+  }, [todayAttempt]);
+  useEffect(() => {
+    if (!date) return;
+    let active = true;
+    const key = dateKey(date);
+    fetchSlots(date)
+      .then((result) => {
+        if (!sameDate(result.date, date))
+          throw new Error("Дата ответа не совпадает с запросом");
+        if (active)
+          setSlotState({
+            key,
+            loading: false,
+            error: null,
+            data: result.slots,
+          });
+      })
+      .catch(() => {
+        if (active)
+          setSlotState({
+            key,
+            loading: false,
+            error: "Не удалось загрузить время. Попробуйте ещё раз.",
+            data: [],
+          });
+      });
+    // Ответ предыдущего запроса не может заменить слоты нового дня.
+    return () => {
+      active = false;
+    };
+  }, [date, slotsAttempt]);
+  if (initial.loading || initial.error)
+    return (
+      <>
+        <Header />
+        <main className="booking-main">
+          <h1 className="page-heading">Выберите дату и время</h1>
+          <RequestState
+            {...initial}
+            onRetry={() => {
+              setInitial({ loading: true, error: null });
+              setTodayAttempt((value) => value + 1);
+            }}
+          />
+        </main>
+        <Footer />
+      </>
+    );
+  const loading = slotState.loading || slotState.key !== dateKey(date);
+  const slots = loading ? [] : slotState.data;
+  function onDate(next) {
+    if (compareDates(next, today) < 0 || sameDate(next, date)) return;
+    setDate(next);
+    setTime(null);
+    setMessage("");
+  }
+  function onTime(next) {
+    if (loading || !slots.some((slot) => slot.time === next && slot.available))
+      return;
+    setTime(next);
+    setMessage("");
+  }
+  function onRetry() {
+    setTime(null);
+    setMessage("");
+    setSlotState({ key: dateKey(date), loading: true, error: null, data: [] });
+    setSlotsAttempt((value) => value + 1);
+  }
   return (
-    <div>
-      {/* Начните отсюда. Например, разметьте .page, добавьте шапку,
-            основную область, подвал. */}
-    </div>
+    <BookingPage
+      today={today}
+      month={month}
+      date={date}
+      time={time}
+      message={message}
+      slots={slots}
+      loading={loading}
+      error={loading ? null : slotState.error}
+      onRetry={onRetry}
+      onMonth={setMonth}
+      onDate={onDate}
+      onTime={onTime}
+      onContinue={() =>
+        setMessage(
+          "Вы выбрали " +
+            formatDate(date) +
+            " в " +
+            time +
+            ". Это учебный проект: запись не отправлена.",
+        )
+      }
+    />
   );
 }
-
-export default App;
